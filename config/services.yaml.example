@@ -1,0 +1,46 @@
+# Example services configuration with idle connection middleware
+# Add these lines to your config/services.yaml
+
+services:
+    # Default configuration for services in *this* file
+    _defaults:
+        autowire: true
+        autoconfigure: true
+
+    # Make classes in src/ available as services
+    # IMPORTANT: Add the Bridge exclusion!
+    App\:
+        resource: '../src/'
+        exclude:
+            - '../src/DependencyInjection/'
+            - '../src/Entity/'
+            - '../src/Kernel.php'
+            - '../src/Bridge/'  # ← ADD THIS LINE to exclude backported middleware from autoconfiguration
+
+    # ========================================================================
+    # Backported Symfony 7.1 IdleConnection middleware for FrankenPHP worker mode
+    # This fixes "MySQL server has gone away" errors in long-running processes
+    # ========================================================================
+
+    # Shared ArrayObject to track connection expiry times
+    doctrine.dbal.connection_expiries:
+        class: ArrayObject
+        arguments:
+            - []
+
+    # Event listener that closes expired connections on kernel.request
+    doctrine.dbal.idle_connection_listener:
+        class: App\Bridge\Doctrine\Middleware\IdleConnection\Listener
+        arguments:
+            - '@doctrine.dbal.connection_expiries'
+            - '@service_container'
+        tags:
+            - { name: kernel.event_subscriber }
+
+    # DBAL middleware that tracks when connections are established
+    doctrine.dbal.idle_connection_middleware:
+        class: App\Bridge\Doctrine\Middleware\IdleConnectionMiddleware
+        abstract: true
+        arguments:
+            - '@doctrine.dbal.connection_expiries'
+            - [] # ttlByConnection - populated by DoctrineExtension based on doctrine.yaml config
